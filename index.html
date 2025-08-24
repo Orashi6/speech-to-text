@@ -4,12 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Speech → Text</title>
-  <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
-    /* subtle gradient bg */
     body { background: linear-gradient(135deg, #eef2ff 0%, #ecfeff 100%); }
-    /* focus ring smoother */
     .focus-ring:focus { outline: none; box-shadow: 0 0 0 4px rgba(99,102,241,.35); }
   </style>
 </head>
@@ -24,21 +21,22 @@
   </header>
 
   <main class="max-w-5xl mx-auto px-6 pb-24">
-    <!-- Top cards -->
     <div class="grid md:grid-cols-2 gap-6">
-      <!-- Live recording card -->
       <section class="bg-white/90 backdrop-blur rounded-2xl shadow-sm border border-indigo-100/60 p-6">
         <div class="flex items-center gap-2 mb-4">
           <div class="w-2.5 h-2.5 rounded-full bg-green-500 animate-pulse"></div>
           <h2 class="text-lg font-semibold text-indigo-900">Live recording</h2>
         </div>
 
-        <div class="grid sm:grid-cols-2 gap-3 mb-4">
+        <div class="grid sm:grid-cols-3 gap-3 mb-4">
           <button id="btnStart" class="focus-ring w-full inline-flex items-center justify-center rounded-xl px-4 py-2.5 font-medium bg-indigo-600 text-white hover:bg-indigo-700 active:scale-[.99] transition">
             Start
           </button>
           <button id="btnStop" class="focus-ring w-full inline-flex items-center justify-center rounded-xl px-4 py-2.5 font-medium bg-green-600 text-white hover:bg-green-700 active:scale-[.99] transition" disabled>
             Stop
+          </button>
+          <button id="btnRecAlt" class="focus-ring w-full inline-flex items-center justify-center rounded-xl px-4 py-2.5 font-medium bg-indigo-500 text-white hover:bg-indigo-600 active:scale-[.99] transition hidden">
+            Record (fallback)
           </button>
         </div>
 
@@ -59,7 +57,6 @@
         <p id="recStatus" class="text-sm text-indigo-700"></p>
       </section>
 
-      <!-- Upload card -->
       <section class="bg-white/90 backdrop-blur rounded-2xl shadow-sm border border-green-100/60 p-6">
         <div class="flex items-center gap-2 mb-4">
           <div class="w-2.5 h-2.5 rounded-full bg-indigo-500"></div>
@@ -70,7 +67,6 @@
           <label for="file" class="block text-sm text-indigo-900/80">Upload audio (mp3, wav, m4a, webm)</label>
           <input id="file" type="file" accept="audio/*" class="focus-ring block w-full rounded-xl border border-green-200 bg-white px-3 py-2 text-sm" />
 
-          <!-- Optional: local testing with an API. Do NOT expose keys in production. -->
           <details class="rounded-xl border border-indigo-100 p-3 open:shadow-sm">
             <summary class="cursor-pointer text-sm text-indigo-800 hover:text-green-700 transition">Use API for file transcription (optional)</summary>
             <div class="mt-3 grid gap-2">
@@ -84,7 +80,6 @@
       </section>
     </div>
 
-    <!-- Transcript -->
     <section class="mt-8 bg-white/90 backdrop-blur rounded-2xl shadow-sm border border-indigo-100/60 p-6">
       <div class="flex items-center justify-between mb-3">
         <h3 class="text-lg font-semibold text-indigo-900">Transcript</h3>
@@ -96,11 +91,11 @@
       <textarea id="output" class="w-full min-h-[220px] rounded-xl border border-indigo-200 p-4 text-sm" placeholder="Your text will appear here…"></textarea>
     </section>
 
-    <!-- Tips -->
     <section class="mt-6 text-sm text-indigo-900/80">
       <ul class="list-disc ml-5 space-y-1">
-        <li>Live recording uses the Web Speech API (availability varies by browser).</li>
-        <li>File upload transcription requires an external API (example wiring included).</li>
+        <li>Live recording uses the Web Speech API (limited support).</li>
+        <li>Fallback mic recording works in Safari/Instagram and routes audio to Upload transcription.</li>
+        <li>File upload transcription requires an external API.</li>
       </ul>
     </section>
   </main>
@@ -110,11 +105,11 @@
   </footer>
 
   <script>
-    // ===== Utilities =====
     const $ = (s) => document.querySelector(s);
     const out = $('#output');
     const btnStart = $('#btnStart');
     const btnStop  = $('#btnStop');
+    const btnRecAlt= $('#btnRecAlt');
     const btnCopy  = $('#btnCopy');
     const btnClear = $('#btnClear');
     const langSel  = $('#lang');
@@ -126,14 +121,12 @@
     const apiUrl    = $('#apiUrl');
     const apiKey    = $('#apiKey');
 
-    // Enable upload button if both file + apiUrl present
     function refreshUploadState(){
       btnUpload.disabled = !(fileInput.files?.length && apiUrl.value.trim());
     }
     fileInput.addEventListener('change', refreshUploadState);
     apiUrl.addEventListener('input', refreshUploadState);
 
-    // ===== Copy / Clear =====
     btnCopy.addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(out.value); toast('Copied to clipboard'); }
       catch { toast('Copy failed'); }
@@ -148,13 +141,17 @@
       setTimeout(() => el.remove(), 1600);
     }
 
-    // ===== Live Speech Recognition =====
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const micSupported = !!navigator.mediaDevices?.getUserMedia;
     let recog = null;
 
     if (!SR) {
-      statusEl.textContent = 'SpeechRecognition not supported in this browser.';
+      statusEl.textContent = '⚠️ This browser does not support Web Speech API.';
       btnStart.disabled = true; btnStop.disabled = true;
+      if (micSupported) {
+        btnRecAlt.classList.remove('hidden');
+        statusEl.textContent += ' ✅ You can use fallback mic recording.';
+      }
     } else {
       recog = new SR();
       recog.continuous = true;
@@ -186,24 +183,60 @@
       recog.onstart  = () => { statusEl.textContent = 'Listening… speak now'; };
       recog.onend    = () => { statusEl.textContent = 'Stopped'; btnStart.disabled = false; btnStop.disabled = true; };
 
-      btnStart.addEventListener('click', () => { try { recog.start(); btnStart.disabled = true; btnStop.disabled = false; } catch { /* ignore */ } });
-      btnStop .addEventListener('click', () => { try { recog.stop(); } catch { /* ignore */ } });
+      btnStart.addEventListener('click', () => { try { recog.start(); btnStart.disabled = true; btnStop.disabled = false; } catch {} });
+      btnStop .addEventListener('click', () => { try { recog.stop(); } catch {} });
     }
 
-    // ===== File transcription via API (optional wiring) =====
+    // ==== Fallback recording for Safari/Instagram ====
+    let mediaRecorder;
+    let audioChunks = [];
+
+    async function startFallbackRecording() {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaRecorder = new MediaRecorder(stream);
+      audioChunks = [];
+
+      mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+
+      mediaRecorder.onstop = () => {
+        const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+        const file = new File([audioBlob], "recording.webm", { type: 'audio/webm' });
+        const dt = new DataTransfer();
+        dt.items.add(file);
+        fileInput.files = dt.files;
+        refreshUploadState();
+        statusEl.textContent = "Recording ready – now click 'Transcribe file via API'.";
+      };
+
+      mediaRecorder.start();
+      statusEl.textContent = 'Recording with fallback mic…';
+      btnRecAlt.textContent = 'Stop (fallback)';
+    }
+
+    function stopFallbackRecording() {
+      if (mediaRecorder && mediaRecorder.state !== "inactive") {
+        mediaRecorder.stop();
+        btnRecAlt.textContent = 'Record (fallback)';
+      }
+    }
+
+    btnRecAlt.addEventListener('click', () => {
+      if (!mediaRecorder || mediaRecorder.state === "inactive") {
+        startFallbackRecording();
+      } else {
+        stopFallbackRecording();
+      }
+    });
+
+    // ===== File transcription via API =====
     btnUpload.addEventListener('click', async () => {
       const file = fileInput.files?.[0];
       if (!file || !apiUrl.value.trim()) return;
-
       const url = apiUrl.value.trim();
       const key = apiKey.value.trim();
-
       const fd = new FormData();
-      // For OpenAI Whisper-style endpoints:
-      // model can be 'whisper-1' or your server-side model slug.
       fd.append('file', file);
       fd.append('model', 'whisper-1');
-      // fd.append('language', langSel.value); // optionally pass language
 
       btnUpload.disabled = true; btnUpload.textContent = 'Transcribing…';
       try {
@@ -214,13 +247,12 @@
         });
         if (!res.ok) throw new Error(await res.text());
         const data = await res.json();
-        // Expecting { text: "…" } or similar
         const text = data.text || data.result || JSON.stringify(data);
         out.value = (out.value + (out.value ? '\n' : '') + text).trim();
         toast('File transcribed');
       } catch (err) {
         console.error(err);
-        alert('Transcription failed. Check console for details.');
+        alert('Transcription failed. Check console.');
       } finally {
         btnUpload.disabled = false; btnUpload.textContent = 'Transcribe file via API';
       }
